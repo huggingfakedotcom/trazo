@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Trazo
 
-## Getting Started
+Trazo es una aplicación web para proyectar una imagen sobre una superficie y calcarla desde el teléfono. Está hecha con Next.js y no requiere backend: las imágenes se procesan localmente en el navegador.
 
-First, run the development server:
+## Funciones
+
+- Carga imágenes JPG, PNG, GIF y WEBP de hasta 12 MB.
+- Ajusta el tamaño y la opacidad de la referencia.
+- Fija la imagen en una superficie detectada mediante WebXR hit-test.
+- Usa la cámara trasera con una superposición arrastrable en navegadores sin WebXR.
+- Interfaz adaptable a escritorio y móvil; cámara disponible en contextos seguros (HTTPS o localhost).
+
+La colocación espacial AR necesita un dispositivo con WebXR immersive-ar y hit-test, habitualmente un teléfono Android con Chrome y servicios ARCore. El modo de cámara alternativo mantiene la imagen sobre la vista, pero no la fija en el espacio tridimensional.
+
+## Desarrollo
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Producción
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+npm start
+```
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Para desplegar en Vercel, importa este repositorio en [vercel.com/new](https://vercel.com/new) y conserva la configuración de Next.js detectada automáticamente.
