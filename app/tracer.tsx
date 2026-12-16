@@ -21,10 +21,9 @@ type XRSessionLike = {
   requestHitTestSource: (options: { space: XRReferenceSpaceLike }) => Promise<XRHitTestSourceLike>;
   updateRenderState: (state: { baseLayer: XRWebGLLayerLike }) => void;
   requestAnimationFrame: (callback: (time: number, frame: XRFrameLike) => void) => number;
-  addEventListener: (type: string, callback: () => void, options?: { once?: boolean }) => void;
+  addEventListener: (type: string, callback: (event: Event) => void, options?: { once?: boolean }) => void;
   end: () => Promise<void>;
   requestAnimationFrameId?: number;
-  onselect?: () => void;
 };
 type XRWebGLLayerLike = {
   framebuffer: WebGLFramebuffer;
@@ -176,6 +175,7 @@ export default function Tracer() {
   const [status, setStatus] = useState("Listo para empezar");
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const dragPointRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -251,6 +251,9 @@ export default function Tracer() {
     }
     setError("");
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("La cámara requiere un navegador compatible y una conexión HTTPS.");
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -275,30 +278,32 @@ export default function Tracer() {
       return;
     }
     setError("");
+    let session: XRSessionLike | null = null;
     try {
-      const session = await xr.requestSession("immersive-ar", {
+      session = await xr.requestSession("immersive-ar", {
         requiredFeatures: ["hit-test"],
         optionalFeatures: ["dom-overlay"],
         domOverlay: { root: document.getElementById("ar-controls") },
       });
+      const activeSession = session;
       const canvas = canvasRef.current;
       const gl = canvas?.getContext("webgl", { alpha: true, antialias: true, xrCompatible: true } as WebGLContextAttributes);
       if (!canvas || !gl) {
-        await session.end();
+        await activeSession.end();
         throw new Error("Este navegador no permite iniciar el visor WebGL.");
       }
-      const layer = new XRWebGLLayer(session, gl) as unknown as XRWebGLLayerLike;
-      session.updateRenderState({ baseLayer: layer });
-      const referenceSpace = await session.requestReferenceSpace("local");
-      const viewerSpace = await session.requestReferenceSpace("viewer");
-      const hitSource = await session.requestHitTestSource({ space: viewerSpace });
+      const layer = new XRWebGLLayer(activeSession, gl) as unknown as XRWebGLLayerLike;
+      activeSession.updateRenderState({ baseLayer: layer });
+      const referenceSpace = await activeSession.requestReferenceSpace("local");
+      const viewerSpace = await activeSession.requestReferenceSpace("viewer");
+      const hitSource = await activeSession.requestHitTestSource({ space: viewerSpace });
       const program = createProgram(gl, vertexShaderSource, fragmentShaderSource);
       const lineProgram = createProgram(gl, lineVertexSource, lineFragmentSource);
       const texture = gl.createTexture();
       const textureBuffer = gl.createBuffer();
       const lineBuffer = gl.createBuffer();
       if (!texture || !textureBuffer || !lineBuffer) {
-        await session.end();
+        await activeSession.end();
         throw new Error("No se pudo cargar la imagen en el visor AR.");
       }
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -323,30 +328,30 @@ export default function Tracer() {
       gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      sessionRef.current = session;
+      sessionRef.current = activeSession;
       hitPoseRef.current = null;
       setIsAr(true);
       setIsCamera(false);
       setStatus("Apunta a una superficie");
-      session.addEventListener("end", () => {
+      activeSession.addEventListener("end", () => {
         sessionRef.current = null;
         setIsAr(false);
         setIsPlaced(false);
         placedPoseRef.current = null;
         setStatus("Listo para empezar");
       }, { once: true });
-      session.onselect = () => {
+      activeSession.addEventListener("select", () => {
         if (hitPoseRef.current) {
           placedPoseRef.current = new Float32Array(hitPoseRef.current);
           setIsPlaced(true);
           setStatus("Imagen fijada · lista para calcar");
         }
-      };
+      });
 
       const draw = (_time: number, frame: XRFrameLike) => {
         const pose = frame.getViewerPose(referenceSpace);
         if (!pose) {
-          session.requestAnimationFrame(draw);
+          activeSession.requestAnimationFrame(draw);
           return;
         }
         const hit = frame.getHitTestResults(hitSource)[0];
@@ -374,8 +379,8 @@ export default function Tracer() {
             gl.uniformMatrix4fv(gl.getUniformLocation(lineProgram, "uMvp"), false, multiplyMatrices(viewProjection, model));
             gl.uniform4f(gl.getUniformLocation(lineProgram, "uColor"), 0.35, 0.93, 0.7, 0.92);
             if (!placedPoseRef.current) gl.drawArrays(gl.LINES, 0, 4);
-            if (placedPoseRef.current) {
-              const artModel = scaledPose(placedPoseRef.current, imageWidth * sizeRef.current, imageHeight * sizeRef.current);
+            if (imageRef.current) {
+              const artModel = scaledPose(targetPose, imageWidth * sizeRef.current, imageHeight * sizeRef.current);
               gl.useProgram(program);
               gl.bindBuffer(gl.ARRAY_BUFFER, textureBuffer);
               const position = gl.getAttribLocation(program, "aPosition");
@@ -385,7 +390,7 @@ export default function Tracer() {
               gl.enableVertexAttribArray(texCoord);
               gl.vertexAttribPointer(texCoord, 2, gl.FLOAT, false, 20, 12);
               gl.uniformMatrix4fv(gl.getUniformLocation(program, "uMvp"), false, multiplyMatrices(viewProjection, artModel));
-              gl.uniform1f(gl.getUniformLocation(program, "uOpacity"), opacityRef.current);
+              gl.uniform1f(gl.getUniformLocation(program, "uOpacity"), placedPoseRef.current ? opacityRef.current : Math.min(opacityRef.current, 0.7));
               gl.activeTexture(gl.TEXTURE0);
               gl.bindTexture(gl.TEXTURE_2D, texture);
               gl.uniform1i(gl.getUniformLocation(program, "uTexture"), 0);
@@ -395,13 +400,14 @@ export default function Tracer() {
             }
           }
         }
-        session.requestAnimationFrame(draw);
+        activeSession.requestAnimationFrame(draw);
       };
-      session.requestAnimationFrame(draw);
+      activeSession.requestAnimationFrame(draw);
     } catch (arError) {
+      await session?.end().catch(() => undefined);
       const message = arError instanceof Error ? arError.message : "No se pudo iniciar la realidad aumentada.";
-      setError(`${message} Puedes probar el modo cámara.`);
-      setStatus("No se pudo iniciar AR");
+      setError(`${message} Se intentará abrir la cámara.`);
+      await startFallbackCamera();
     }
   }, [startFallbackCamera]);
 
@@ -414,16 +420,25 @@ export default function Tracer() {
 
   const onOverlayPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (isAr) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    dragPointRef.current = { x: event.clientX, y: event.clientY };
     setDragging(true);
   };
 
   const onOverlayPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragging || isAr) return;
-    setDrag((current) => ({ x: current.x + event.movementX, y: current.y + event.movementY }));
+    const previous = dragPointRef.current;
+    if (!dragging || isAr || !previous) return;
+    const deltaX = event.clientX - previous.x;
+    const deltaY = event.clientY - previous.y;
+    dragPointRef.current = { x: event.clientX, y: event.clientY };
+    setDrag((current) => ({ x: current.x + deltaX, y: current.y + deltaY }));
   };
 
-  const onOverlayPointerUp = () => setDragging(false);
+  const onOverlayPointerUp = () => {
+    dragPointRef.current = null;
+    setDragging(false);
+  };
 
   return (
     <main className="app-shell">
@@ -481,9 +496,9 @@ export default function Tracer() {
           <div className="slider-control size-control">
             <div className="slider-label"><span>Tamaño</span><strong>{size}%</strong></div>
             <div className="slider-row">
-              <span className="slider-icon">{icon("minus")}</span>
-              <input aria-label="Tamaño de la imagen" type="range" min="50" max="180" value={size} onChange={(event) => setSize(Number(event.target.value))} style={{ "--range-progress": `${((size - 50) / 130) * 100}%` } as CSSProperties} />
-              <span className="slider-icon">{icon("plus")}</span>
+              <button className="slider-step-button" type="button" aria-label="Reducir tamaño" onClick={() => setSize((current) => Math.max(50, current - 10))}>{icon("minus")}</button>
+              <input aria-label="Tamaño de la imagen" type="range" min="50" max="180" step="5" value={size} onChange={(event) => setSize(Number(event.target.value))} style={{ "--range-progress": `${((size - 50) / 130) * 100}%` } as CSSProperties} />
+              <button className="slider-step-button" type="button" aria-label="Aumentar tamaño" onClick={() => setSize((current) => Math.min(180, current + 10))}>{icon("plus")}</button>
             </div>
           </div>
         </section>
@@ -532,7 +547,7 @@ export default function Tracer() {
               <>
                 <div className="stage-wall">
                   <div className="wall-sunlight" />
-                  <div className="art-frame">
+                  <div className="art-frame" style={{ transform: `rotate(-1.3deg) scale(${size / 100})`, opacity: opacity / 100 }}>
                     {imageUrl ? <NextImage src={imageUrl} alt="Vista previa de la imagen que vas a calcar" width={400} height={500} unoptimized /> : <SampleArtwork />}
                     <span className="frame-corner corner-tl" /><span className="frame-corner corner-tr" />
                     <span className="frame-corner corner-bl" /><span className="frame-corner corner-br" />
@@ -542,7 +557,7 @@ export default function Tracer() {
                 </div>
                 <div className="stage-overlay">
                   <div className="preview-chip"><span className="chip-dot" />VISTA PREVIA</div>
-                  <div className="stage-hint"><span className="hint-icon">{icon("spark")}</span><span>{imageUrl ? "Tu imagen aparecerá aquí cuando inicies" : "Una imagen. Una superficie. Infinitas posibilidades."}</span></div>
+                  <div className="stage-hint"><span className="hint-icon">{icon("spark")}</span><span>{imageUrl ? "Ajusta el tamaño y la opacidad antes de proyectarla." : "Una imagen. Una superficie. Infinitas posibilidades."}</span></div>
                 </div>
               </>
             )}
@@ -550,7 +565,7 @@ export default function Tracer() {
               <div className="live-badge"><span />EN DIRECTO</div>
             )}
             {isAr && !isPlaced && (
-              <div className="aim-hint"><span className="aim-icon">{icon("crosshair")}</span><strong>Mueve tu dispositivo lentamente</strong><small>Toca la superficie para fijar tu imagen</small></div>
+              <div className="aim-hint"><span className="aim-icon">{icon("crosshair")}</span><strong>Mueve el dispositivo hasta ver tu imagen</strong><small>Toca la imagen proyectada para fijarla</small></div>
             )}
             {isAr && isPlaced && (
               <div className="placed-badge"><span>{icon("check")}</span>IMAGEN FIJADA</div>
