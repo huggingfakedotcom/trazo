@@ -169,6 +169,7 @@ export default function Tracer() {
   const [size, setSize] = useState(100);
   const [isAr, setIsAr] = useState(false);
   const [isCamera, setIsCamera] = useState(false);
+  const [cameraPreviewActive, setCameraPreviewActive] = useState(false);
   const [isPlaced, setIsPlaced] = useState(false);
   const [xrSupported, setXrSupported] = useState(false);
   const [cameraPermission, setCameraPermission] = useState<"checking" | "granted" | "denied" | "unavailable">("checking");
@@ -187,6 +188,7 @@ export default function Tracer() {
 
   useEffect(() => {
     let active = true;
+    const videoElement = videoRef.current;
     const permissionRequest = navigator.mediaDevices?.getUserMedia
       ? navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -194,9 +196,34 @@ export default function Tracer() {
         })
       : Promise.reject(new Error("La cámara no está disponible en este navegador."));
 
-    permissionRequest.then((stream) => {
-      stream.getTracks().forEach((track) => track.stop());
-      if (active) setCameraPermission("granted");
+    permissionRequest.then(async (stream) => {
+      if (!active) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      if (!videoElement) {
+        stream.getTracks().forEach((track) => track.stop());
+        setCameraPermission("unavailable");
+        return;
+      }
+      videoElement.srcObject = stream;
+      try {
+        await videoElement.play();
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        setCameraPermission("granted");
+        setCameraPreviewActive(true);
+        setStatus("Vista previa de cámara activa");
+      } catch {
+        stream.getTracks().forEach((track) => track.stop());
+        videoElement.srcObject = null;
+        if (active) {
+          setCameraPermission("granted");
+          setError("Permiso concedido. Pulsa Empezar a calcar para activar la cámara.");
+        }
+      }
     }).catch((permissionError: unknown) => {
       if (!active) return;
       setCameraPermission(
@@ -206,7 +233,11 @@ export default function Tracer() {
       );
     });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+      const stream = videoElement?.srcObject;
+      if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
+    };
   }, []);
 
   useEffect(() => {
@@ -221,6 +252,7 @@ export default function Tracer() {
     const stream = videoRef.current?.srcObject;
     if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
     if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraPreviewActive(false);
   }, []);
 
   const chooseImage = (event: ChangeEvent<HTMLInputElement>) => {
@@ -275,6 +307,13 @@ export default function Tracer() {
       return;
     }
     setError("");
+    const activeStream = videoRef.current?.srcObject;
+    if (activeStream instanceof MediaStream && activeStream.active) {
+      setCameraPreviewActive(true);
+      setIsCamera(true);
+      setStatus("Cámara lista · superposición activa");
+      return;
+    }
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error("La cámara requiere un navegador compatible y una conexión HTTPS.");
@@ -284,6 +323,7 @@ export default function Tracer() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
+      setCameraPreviewActive(true);
       setIsCamera(true);
       setStatus("Modo cámara · superposición 2D");
     } catch (cameraError) {
@@ -303,6 +343,8 @@ export default function Tracer() {
       return;
     }
     setError("");
+    stopCamera();
+    setIsCamera(false);
     let session: XRSessionLike | null = null;
     try {
       session = await xr.requestSession("immersive-ar", {
@@ -434,7 +476,7 @@ export default function Tracer() {
       setError(`${message} Se intentará abrir la cámara.`);
       await startFallbackCamera();
     }
-  }, [startFallbackCamera]);
+  }, [startFallbackCamera, stopCamera]);
 
   const closeCamera = useCallback(() => {
     stopCamera();
@@ -464,6 +506,9 @@ export default function Tracer() {
     dragPointRef.current = null;
     setDragging(false);
   };
+
+  const showCameraPreview = cameraPreviewActive || isCamera;
+  const showLiveView = isAr || showCameraPreview;
 
   return (
     <main className="app-shell">
@@ -539,7 +584,8 @@ export default function Tracer() {
             <span className={`support-dot ${cameraPermission === "granted" ? "permission-granted" : cameraPermission === "denied" ? "permission-denied" : ""}`} />
             <span>
               {cameraPermission === "checking" && "Solicitando permiso de cámara…"}
-              {cameraPermission === "granted" && (xrSupported ? "Cámara lista · AR disponible" : "Cámara lista · pulsa para proyectar")}
+              {cameraPermission === "granted" && showCameraPreview && (xrSupported ? "Cámara activa · AR disponible al iniciar" : "Cámara activa · imagen lista para superponer")}
+              {cameraPermission === "granted" && !showCameraPreview && "Permiso concedido · pulsa para activar la cámara"}
               {cameraPermission === "denied" && "Permite la cámara en los ajustes del navegador"}
               {cameraPermission === "unavailable" && "La cámara requiere HTTPS y un dispositivo disponible"}
             </span>
@@ -552,16 +598,16 @@ export default function Tracer() {
         </footer>
       </aside>
 
-      <section className={`studio ${isAr || isCamera ? "studio-live" : ""}`} aria-label="Espacio de trabajo">
+      <section className={`studio ${showLiveView ? "studio-live" : ""}`} aria-label="Espacio de trabajo">
         <div className="studio-topbar">
           <div className="breadcrumbs"><span>MI ESTUDIO</span><span className="breadcrumb-divider">/</span><strong>Nuevo proyecto</strong></div>
           <div className="session-state"><span className={`state-dot ${isAr || isCamera ? "active" : ""}`} />{status}</div>
         </div>
         <div className="stage-wrap">
-          <div className="stage" aria-label={isAr ? "Vista de realidad aumentada" : "Vista previa del espacio de dibujo"}>
-            <video ref={videoRef} className={`camera-feed ${isCamera ? "visible" : ""}`} playsInline muted />
+          <div className="stage" aria-label={isAr ? "Vista de realidad aumentada" : showCameraPreview ? "Vista previa de cámara con imagen superpuesta" : "Vista previa del espacio de dibujo"}>
+            <video ref={videoRef} className={`camera-feed ${showCameraPreview ? "visible" : ""}`} playsInline muted />
             <canvas ref={canvasRef} className={`ar-canvas ${isAr ? "visible" : ""}`} />
-            {isCamera && imageUrl && (
+            {showCameraPreview && imageUrl && (
               <div
                 className={`camera-art ${dragging ? "dragging" : ""}`}
                 style={{ transform: `translate(calc(-50% + ${drag.x}px), calc(-50% + ${drag.y}px)) scale(${size / 100})`, opacity: opacity / 100 }}
@@ -573,7 +619,7 @@ export default function Tracer() {
                 <NextImage src={imageUrl} alt="Imagen superpuesta para calcar" width={400} height={500} unoptimized draggable={false} />
               </div>
             )}
-            {!isAr && !isCamera && (
+            {!showLiveView && (
               <>
                 <div className="stage-wall">
                   <div className="wall-sunlight" />
@@ -591,8 +637,13 @@ export default function Tracer() {
                 </div>
               </>
             )}
-            {(isAr || isCamera) && (
+            {showLiveView && (
               <div className="live-badge"><span />EN DIRECTO</div>
+            )}
+            {showCameraPreview && !isAr && !imageUrl && (
+              <button className="camera-upload-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                {icon("upload")}<span>Sube una imagen para proyectarla</span>
+              </button>
             )}
             {isAr && !isPlaced && (
               <div className="aim-hint"><span className="aim-icon">{icon("crosshair")}</span><strong>Mueve el dispositivo hasta ver tu imagen</strong><small>Toca la imagen proyectada para fijarla</small></div>
@@ -600,7 +651,7 @@ export default function Tracer() {
             {isAr && isPlaced && (
               <div className="placed-badge"><span>{icon("check")}</span>IMAGEN FIJADA</div>
             )}
-            {isCamera && (
+            {showCameraPreview && !isAr && imageUrl && (
               <div className="camera-tip"><span>{icon("rotate")}</span>Arrastra la imagen para colocarla</div>
             )}
           </div>
@@ -609,7 +660,7 @@ export default function Tracer() {
             <span className="stage-dimensions">ESPACIO DE TRABAJO <span>01</span></span>
           </div>
         </div>
-        {!isAr && !isCamera && (
+        {!showLiveView && (
           <div className="how-it-works">
             <div className="how-heading"><span className="eyebrow">TAN FÁCIL COMO DIBUJAR</span><span>3 pasos para crear</span></div>
             <div className="how-steps">
