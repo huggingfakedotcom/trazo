@@ -75,7 +75,8 @@ svg { width: 20px; height: 20px; }
 .error-message { margin: 0 0 10px; color: #a84e3c; font-size: 10px; line-height: 1.5; }
 .support-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; color: #a3a297; font-size: 9px; }
 .support-dot, .state-dot { width: 6px; height: 6px; border-radius: 50%; background: #d4ae68; }
-.support-dot.supported, .state-dot.active { background: #6c9b67; box-shadow: 0 0 0 3px #e6efe2; }
+.support-dot.permission-granted, .state-dot.active { background: #6c9b67; box-shadow: 0 0 0 3px #e6efe2; }
+.support-dot.permission-denied { background: #c57d49; box-shadow: 0 0 0 3px #f4e9dc; }
 .panel-footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 28px; color: #aaa99f; font-size: 9px; }
 .footer-spark { display: grid; width: 25px; height: 25px; place-items: center; border-radius: 8px; background: #f0efe8; color: #87977a; }
 .footer-spark svg { width: 15px; height: 15px; }

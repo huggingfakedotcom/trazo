@@ -171,6 +171,7 @@ export default function Tracer() {
   const [isCamera, setIsCamera] = useState(false);
   const [isPlaced, setIsPlaced] = useState(false);
   const [xrSupported, setXrSupported] = useState(false);
+  const [cameraPermission, setCameraPermission] = useState<"checking" | "granted" | "denied" | "unavailable">("checking");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Listo para empezar");
   const [drag, setDrag] = useState({ x: 0, y: 0 });
@@ -181,6 +182,30 @@ export default function Tracer() {
     let active = true;
     const xr = (navigator as XRNavi).xr;
     if (xr) xr.isSessionSupported("immersive-ar").then((supported) => active && setXrSupported(supported)).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const permissionRequest = navigator.mediaDevices?.getUserMedia
+      ? navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: "environment" } },
+        })
+      : Promise.reject(new Error("La cámara no está disponible en este navegador."));
+
+    permissionRequest.then((stream) => {
+      stream.getTracks().forEach((track) => track.stop());
+      if (active) setCameraPermission("granted");
+    }).catch((permissionError: unknown) => {
+      if (!active) return;
+      setCameraPermission(
+        permissionError instanceof Error && permissionError.name === "NotAllowedError"
+          ? "denied"
+          : "unavailable",
+      );
+    });
+
     return () => { active = false; };
   }, []);
 
@@ -510,9 +535,14 @@ export default function Tracer() {
             <span>{isAr || isCamera ? "Terminar sesión" : imageUrl ? "Empezar a calcar" : "Elige una imagen para empezar"}</span>
             {!isAr && !isCamera && <span className="button-arrow">{icon("arrow")}</span>}
           </button>
-          <div className="support-note">
-            <span className={`support-dot ${xrSupported ? "supported" : ""}`} />
-            <span>{xrSupported ? "Realidad aumentada lista en este dispositivo" : "Funciona mejor en Android con Chrome"}</span>
+          <div className="support-note" aria-live="polite">
+            <span className={`support-dot ${cameraPermission === "granted" ? "permission-granted" : cameraPermission === "denied" ? "permission-denied" : ""}`} />
+            <span>
+              {cameraPermission === "checking" && "Solicitando permiso de cámara…"}
+              {cameraPermission === "granted" && (xrSupported ? "Cámara lista · AR disponible" : "Cámara lista · pulsa para proyectar")}
+              {cameraPermission === "denied" && "Permite la cámara en los ajustes del navegador"}
+              {cameraPermission === "unavailable" && "La cámara requiere HTTPS y un dispositivo disponible"}
+            </span>
           </div>
         </div>
 
@@ -548,7 +578,7 @@ export default function Tracer() {
                 <div className="stage-wall">
                   <div className="wall-sunlight" />
                   <div className="art-frame" style={{ transform: `rotate(-1.3deg) scale(${size / 100})`, opacity: opacity / 100 }}>
-                    {imageUrl ? <NextImage src={imageUrl} alt="Vista previa de la imagen que vas a calcar" width={400} height={500} unoptimized /> : <SampleArtwork />}
+                    {imageUrl ? <NextImage src={imageUrl} alt="Vista previa de la imagen que vas a calcar" width={400} height={500} unoptimized loading="eager" /> : <SampleArtwork />}
                     <span className="frame-corner corner-tl" /><span className="frame-corner corner-tr" />
                     <span className="frame-corner corner-bl" /><span className="frame-corner corner-br" />
                   </div>
