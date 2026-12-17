@@ -32,6 +32,15 @@ svg { width: 20px; height: 20px; }
 .intro-copy h1 em { color: var(--green); font-style: normal; }
 .intro-description { max-width: 290px; margin: 0; color: #838479; font-size: 12px; line-height: 1.75; }
 .upload-section { margin-top: 37px; }
+.canvas-section { margin-top: 31px; }
+.canvas-size-control { margin: 15px 2px 0 38px; }
+.canvas-size-control .slider-label { margin-bottom: 5px; }
+.canvas-size-control input[type="range"] { width: 100%; height: 34px; appearance: none; border-radius: 9px; outline: none; background: linear-gradient(to right, #728569 var(--range-progress), #e6e5dc var(--range-progress)) center / 100% 5px no-repeat; cursor: pointer; touch-action: pan-x; }
+.canvas-size-control input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 9px; background: transparent; }
+.canvas-size-control input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -8.5px; appearance: none; border: 3px solid #fbfaf6; border-radius: 50%; background: #5d7353; box-shadow: 0 0 0 1.5px #5d7353; }
+.canvas-size-control input[type="range"]::-moz-range-track { height: 5px; border-radius: 9px; background: transparent; }
+.canvas-size-control input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid #fbfaf6; border-radius: 50%; background: #5d7353; box-shadow: 0 0 0 1.5px #5d7353; }
+.canvas-size-control > small { display: block; color: #99998d; font-size: 9px; }
 .section-heading { display: flex; align-items: flex-start; gap: 12px; }
 .step-number { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 8px; background: #edf0e7; color: #69775c; font: 700 10px var(--font-display); }
 .section-heading h2 { margin: 1px 0 4px; font: 700 12px var(--font-display); letter-spacing: -.15px; }
@@ -74,12 +83,23 @@ svg { width: 20px; height: 20px; }
 .button-arrow svg { width: 14px; height: 14px; }
 .ar-position-controls { margin-top: 12px; padding: 12px; border: 1px solid #e1e4d9; border-radius: 10px; background: #f5f6f0; }
 .ar-controls-label { color: #777d6d; font-size: 8px; font-weight: 700; letter-spacing: .9px; }
+.anchor-lock-button { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 8px; margin-top: 9px; border: 1px solid #cbd6c2; border-radius: 8px; background: #e8eee1; color: #4e6046; font-size: 10px; font-weight: 650; cursor: pointer; touch-action: manipulation; }
+.anchor-lock-button:disabled { opacity: .46; cursor: not-allowed; }
+.anchor-lock-button svg { width: 17px; height: 17px; }
+.axis-label { display: block; margin-top: 12px; color: #777d6d; font-size: 9px; }
+.axis-controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 7px; }
+.axis-row { display: grid; grid-template-columns: 1fr 32px 32px; align-items: center; gap: 3px; }
+.axis-row strong { color: #68755e; font-size: 10px; }
+.axis-row button { min-height: 36px; border: 1px solid #dfe3d7; border-radius: 7px; background: #fff; color: #4e6046; font-size: 17px; cursor: pointer; touch-action: manipulation; }
+.axis-row button:disabled { opacity: .44; cursor: not-allowed; }
 .ar-control-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
 .ar-control-buttons button { display: flex; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 7px 8px; border: 1px solid #dfe3d7; border-radius: 8px; background: #fff; color: #4e6046; font-size: 10px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .ar-control-buttons button:disabled { opacity: .46; cursor: not-allowed; }
 .ar-control-buttons button:not(:disabled):active { background: #e8eee1; }
 .ar-control-buttons button svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .ar-position-controls > small { display: block; margin-top: 8px; color: #929386; font-size: 9px; text-align: center; }
+.camera-toggle-button { display: flex; width: 100%; min-height: 43px; align-items: center; justify-content: center; gap: 8px; margin-top: 9px; border: 1px solid #dfe3d7; border-radius: 9px; background: transparent; color: #53664a; font-size: 10px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.camera-toggle-button svg { width: 16px; height: 16px; }
 .error-message { margin: 0 0 10px; color: #a84e3c; font-size: 10px; line-height: 1.5; }
 .support-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; color: #a3a297; font-size: 9px; }
 .support-dot, .state-dot { width: 6px; height: 6px; border-radius: 50%; background: #d4ae68; }

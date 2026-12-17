@@ -166,19 +166,24 @@ export default function Tracer() {
   const opacityRef = useRef(0.82);
   const sizeRef = useRef(1);
   const rotationRef = useRef(0);
+  const areaWidthRef = useRef(50);
   const sessionRef = useRef<XRSessionLike | null>(null);
   const hitPoseRef = useRef<Float32Array | null>(null);
   const placedPoseRef = useRef<Float32Array | null>(null);
+  const anchorLockedRef = useRef(false);
   const suppressResumeRef = useRef(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState("");
+  const [imageAspect, setImageAspect] = useState(4 / 5);
   const [opacity, setOpacity] = useState(82);
   const [size, setSize] = useState(100);
+  const [areaWidthCm, setAreaWidthCm] = useState(50);
   const [rotation, setRotation] = useState(0);
   const [isAr, setIsAr] = useState(false);
   const [isCamera, setIsCamera] = useState(false);
   const [cameraPreviewActive, setCameraPreviewActive] = useState(false);
   const [isPlaced, setIsPlaced] = useState(false);
+  const [anchorLocked, setAnchorLocked] = useState(false);
   const [xrSupported, setXrSupported] = useState(false);
   const [cameraPermission, setCameraPermission] = useState<"checking" | "granted" | "denied" | "unavailable">("checking");
   const [surfaceDetected, setSurfaceDetected] = useState(false);
@@ -259,6 +264,10 @@ export default function Tracer() {
   }, [size]);
 
   useEffect(() => {
+    areaWidthRef.current = areaWidthCm / 100;
+  }, [areaWidthCm]);
+
+  useEffect(() => {
     rotationRef.current = (rotation * Math.PI) / 180;
   }, [rotation]);
 
@@ -285,11 +294,14 @@ export default function Tracer() {
     const image = new window.Image();
     image.onload = () => {
       imageRef.current = image;
+      setImageAspect(image.naturalWidth / image.naturalHeight);
       setImageUrl(nextUrl);
       setImageName(file.name);
       setError("");
       setIsPlaced(false);
       placedPoseRef.current = null;
+      anchorLockedRef.current = false;
+      setAnchorLocked(false);
       setRotation(0);
       setStatus("Imagen lista para proyectar");
     };
@@ -315,6 +327,8 @@ export default function Tracer() {
     setIsAr(false);
     setIsPlaced(false);
     placedPoseRef.current = null;
+    anchorLockedRef.current = false;
+    setAnchorLocked(false);
     hitPoseRef.current = null;
     surfaceDetectedRef.current = false;
     setSurfaceDetected(false);
@@ -404,8 +418,6 @@ export default function Tracer() {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imageRef.current);
       const image = imageRef.current;
       const aspect = image.naturalWidth / image.naturalHeight;
-      const imageWidth = 0.48 * Math.min(aspect, 1.5);
-      const imageHeight = imageWidth / aspect;
       const vertices = new Float32Array([
         -0.5, 0, -0.5, 0, 0,
         0.5, 0, -0.5, 1, 0,
@@ -419,6 +431,8 @@ export default function Tracer() {
       sessionRef.current = activeSession;
       hitPoseRef.current = null;
       placedPoseRef.current = null;
+      anchorLockedRef.current = false;
+      setAnchorLocked(false);
       surfaceDetectedRef.current = false;
       setSurfaceDetected(false);
       setIsAr(true);
@@ -429,6 +443,8 @@ export default function Tracer() {
         setIsAr(false);
         setIsPlaced(false);
         placedPoseRef.current = null;
+        anchorLockedRef.current = false;
+        setAnchorLocked(false);
         surfaceDetectedRef.current = false;
         setSurfaceDetected(false);
         if (!suppressResumeRef.current) {
@@ -437,8 +453,10 @@ export default function Tracer() {
         }
       }, { once: true });
       activeSession.addEventListener("select", () => {
-        if (hitPoseRef.current && !placedPoseRef.current) {
+        if (hitPoseRef.current && (!placedPoseRef.current || !anchorLockedRef.current)) {
           placedPoseRef.current = new Float32Array(hitPoseRef.current);
+          anchorLockedRef.current = true;
+          setAnchorLocked(true);
           setIsPlaced(true);
           setStatus("Imagen fijada · lista para calcar");
         }
@@ -485,7 +503,7 @@ export default function Tracer() {
             gl.uniform4f(gl.getUniformLocation(lineProgram, "uColor"), 0.35, 0.93, 0.7, 0.92);
             if (!placedPoseRef.current) gl.drawArrays(gl.LINES, 0, 4);
             if (imageRef.current) {
-              const artModel = scaledPose(targetPose, imageWidth * sizeRef.current, imageHeight * sizeRef.current, rotationRef.current);
+              const artModel = scaledPose(targetPose, areaWidthRef.current * sizeRef.current, areaWidthRef.current * sizeRef.current / aspect, rotationRef.current);
               gl.useProgram(program);
               gl.bindBuffer(gl.ARRAY_BUFFER, textureBuffer);
               const position = gl.getAttribLocation(program, "aPosition");
@@ -517,6 +535,14 @@ export default function Tracer() {
       await startFallbackCamera();
     }
   }, [startFallbackCamera, stopCamera]);
+
+  const adjustAnchor = (axis: 12 | 13 | 14, amount: number) => {
+    const pose = placedPoseRef.current;
+    if (!pose || anchorLockedRef.current) return;
+    const nextPose = new Float32Array(pose);
+    nextPose[axis] += amount / 100;
+    placedPoseRef.current = nextPose;
+  };
 
   const closeCamera = useCallback(() => {
     stopCamera();
@@ -567,9 +593,21 @@ export default function Tracer() {
           <p className="intro-description">Proyecta, ajusta y calca cualquier imagen directamente sobre tu pared.</p>
         </div>
 
-        <section className="upload-section" aria-label="Imagen para calcar">
+        <section className="canvas-section" aria-label="Área de dibujo">
           <div className="section-heading">
             <span className="step-number">01</span>
+            <div><h2>Define el área de dibujo</h2><p>El ancho real de tu lienzo en la pared</p></div>
+          </div>
+          <div className="canvas-size-control">
+            <div className="slider-label"><span>Ancho del área</span><strong>{areaWidthCm} cm</strong></div>
+            <input aria-label="Ancho del área de dibujo en centímetros" type="range" min="10" max="120" step="1" value={areaWidthCm} onChange={(event) => setAreaWidthCm(Number(event.target.value))} style={{ "--range-progress": `${((areaWidthCm - 10) / 110) * 100}%` } as CSSProperties} />
+            <small>Alto proporcional: {Math.round(areaWidthCm / imageAspect)} cm</small>
+          </div>
+        </section>
+
+        <section className="upload-section" aria-label="Imagen para calcar">
+          <div className="section-heading">
+            <span className="step-number">02</span>
             <div><h2>Elige tu imagen</h2><p>El punto de partida de tu obra</p></div>
           </div>
           <input ref={fileInputRef} className="visually-hidden" type="file" accept="image/*" onChange={chooseImage} />
@@ -592,7 +630,7 @@ export default function Tracer() {
 
         <section className="adjust-section" aria-label="Ajustar proyección">
           <div className="section-heading">
-            <span className="step-number">02</span>
+            <span className="step-number">03</span>
             <div><h2>Ajusta tu proyección</h2><p>Siempre puedes cambiarlo después</p></div>
           </div>
           <div className="slider-control">
@@ -622,25 +660,67 @@ export default function Tracer() {
           </button>
           {isAr && (
             <div className="ar-position-controls" role="group" aria-label="Controles para posicionar la imagen">
-              <span className="ar-controls-label">POSICIÓN EN SUPERFICIE</span>
+              <span className="ar-controls-label">PUNTO DE REFERENCIA · {anchorLocked ? "FIJADO" : "EDICIÓN"}</span>
+              <button
+                className="anchor-lock-button"
+                type="button"
+                disabled={!isPlaced}
+                onClick={() => {
+                  const nextLocked = !anchorLockedRef.current;
+                  anchorLockedRef.current = nextLocked;
+                  setAnchorLocked(nextLocked);
+                  setStatus(nextLocked ? "Punto de referencia fijado" : "Edita la posición y fija el punto");
+                }}
+              >
+                {icon(anchorLocked ? "check" : "crosshair")}
+                <span>{anchorLocked ? "Editar punto de anclaje" : "Fijar punto de anclaje"}</span>
+              </button>
+              <span className="axis-label">Mover imagen · pasos de 1 cm</span>
+              <div className="axis-controls">
+                {([
+                  ["X", 12, "izquierda", "derecha"],
+                  ["Y", 13, "abajo", "arriba"],
+                  ["Z", 14, "hacia la pared", "hacia ti"],
+                ] as const).map(([axis, index, negative, positive]) => (
+                  <div className="axis-row" key={axis}>
+                    <strong>{axis}</strong>
+                    <button type="button" aria-label={`Mover ${negative} en eje ${axis}`} disabled={!isPlaced || anchorLocked} onClick={() => adjustAnchor(index, -1)}>−</button>
+                    <button type="button" aria-label={`Mover ${positive} en eje ${axis}`} disabled={!isPlaced || anchorLocked} onClick={() => adjustAnchor(index, 1)}>+</button>
+                  </div>
+                ))}
+              </div>
               <div className="ar-control-buttons">
+                <button type="button" onClick={() => setRotation((current) => (current + 15) % 360)}>
+                  {icon("rotate")}<span>Girar 15°</span>
+                </button>
                 <button
                   type="button"
                   disabled={!isPlaced}
                   onClick={() => {
                     placedPoseRef.current = null;
+                    anchorLockedRef.current = false;
+                    setAnchorLocked(false);
                     setIsPlaced(false);
-                    setStatus(surfaceDetected ? "Toca la imagen para moverla" : "Busca una superficie para colocarla");
+                    setStatus(surfaceDetected ? "Toca la imagen para elegir otro punto" : "Busca una superficie para colocarla");
                   }}
                 >
-                  {icon("crosshair")}<span>Mover imagen</span>
-                </button>
-                <button type="button" onClick={() => setRotation((current) => (current + 15) % 360)}>
-                  {icon("rotate")}<span>Girar 15°</span>
+                  {icon("crosshair")}<span>Elegir otro punto</span>
                 </button>
               </div>
               <small>Giro actual: {rotation}°</small>
             </div>
+          )}
+          {!isAr && (
+            <button className="camera-toggle-button" type="button" onClick={() => {
+              if (cameraPreviewActive) {
+                stopCamera();
+                setIsCamera(false);
+              } else {
+                void startFallbackCamera(false);
+              }
+            }}>
+              {icon("camera")}<span>{cameraPreviewActive ? "Apagar cámara" : "Encender cámara"}</span>
+            </button>
           )}
           <div className="support-note" aria-live="polite">
             <span className={`support-dot ${cameraPermission === "granted" ? "permission-granted" : cameraPermission === "denied" ? "permission-denied" : ""}`} />
@@ -669,10 +749,10 @@ export default function Tracer() {
           <div className="stage" aria-label={isAr ? "Vista de realidad aumentada" : showCameraPreview ? "Vista previa de cámara con imagen superpuesta" : "Vista previa del espacio de dibujo"}>
             <video ref={videoRef} className={`camera-feed ${showCameraPreview ? "visible" : ""}`} playsInline muted />
             <canvas ref={canvasRef} className={`ar-canvas ${isAr ? "visible" : ""}`} />
-            {showCameraPreview && imageUrl && (
+            {!isAr && imageUrl && (
               <div
                 className={`camera-art ${dragging ? "dragging" : ""}`}
-                style={{ transform: `translate(calc(-50% + ${drag.x}px), calc(-50% + ${drag.y}px)) scale(${size / 100}) rotate(${rotation}deg)`, opacity: opacity / 100 }}
+                style={{ width: `min(${Math.min(75, Math.max(24, areaWidthCm * 0.85))}%, 340px)`, aspectRatio: imageAspect, transform: `translate(calc(-50% + ${drag.x}px), calc(-50% + ${drag.y}px)) scale(${size / 100}) rotate(${rotation}deg)`, opacity: opacity / 100 }}
                 onPointerDown={onOverlayPointerDown}
                 onPointerMove={onOverlayPointerMove}
                 onPointerUp={onOverlayPointerUp}
@@ -685,11 +765,11 @@ export default function Tracer() {
               <>
                 <div className="stage-wall">
                   <div className="wall-sunlight" />
-                  <div className="art-frame" style={{ transform: `rotate(-1.3deg) scale(${size / 100})`, opacity: opacity / 100 }}>
-                    {imageUrl ? <NextImage src={imageUrl} alt="Vista previa de la imagen que vas a calcar" width={400} height={500} unoptimized loading="eager" /> : <SampleArtwork />}
+                  {!imageUrl && <div className="art-frame" style={{ transform: `rotate(-1.3deg) scale(${size / 100})`, opacity: opacity / 100 }}>
+                    <SampleArtwork />
                     <span className="frame-corner corner-tl" /><span className="frame-corner corner-tr" />
                     <span className="frame-corner corner-bl" /><span className="frame-corner corner-br" />
-                  </div>
+                  </div>}
                   <div className="wall-caption"><span>{icon("crosshair")}</span><small>{imageUrl ? "TU IMAGEN, LISTA PARA PROYECTAR" : "TU ESPACIO CREATIVO"}</small></div>
                   <div className="wall-lines" />
                 </div>
@@ -713,8 +793,8 @@ export default function Tracer() {
             {isAr && isPlaced && (
               <div className="placed-badge"><span>{icon("check")}</span>IMAGEN FIJADA</div>
             )}
-            {showCameraPreview && !isAr && imageUrl && (
-              <div className="camera-tip"><span>{icon("rotate")}</span>Arrastra la imagen para colocarla</div>
+            {!isAr && imageUrl && (
+              <div className="camera-tip"><span>{icon("rotate")}</span>Arrastra la imagen para definir el área</div>
             )}
           </div>
           <div className="stage-bottom">
