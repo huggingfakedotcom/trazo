@@ -72,6 +72,14 @@ svg { width: 20px; height: 20px; }
 .start-button > svg { width: 17px; height: 17px; color: #d8e1cf; }
 .button-arrow { display: grid; width: 25px; height: 25px; margin-left: auto; place-items: center; border-radius: 7px; background: #687b60; }
 .button-arrow svg { width: 14px; height: 14px; }
+.ar-position-controls { margin-top: 12px; padding: 12px; border: 1px solid #e1e4d9; border-radius: 10px; background: #f5f6f0; }
+.ar-controls-label { color: #777d6d; font-size: 8px; font-weight: 700; letter-spacing: .9px; }
+.ar-control-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
+.ar-control-buttons button { display: flex; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 7px 8px; border: 1px solid #dfe3d7; border-radius: 8px; background: #fff; color: #4e6046; font-size: 10px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.ar-control-buttons button:disabled { opacity: .46; cursor: not-allowed; }
+.ar-control-buttons button:not(:disabled):active { background: #e8eee1; }
+.ar-control-buttons button svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.ar-position-controls > small { display: block; margin-top: 8px; color: #929386; font-size: 9px; text-align: center; }
 .error-message { margin: 0 0 10px; color: #a84e3c; font-size: 10px; line-height: 1.5; }
 .support-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; color: #a3a297; font-size: 9px; }
 .support-dot, .state-dot { width: 6px; height: 6px; border-radius: 50%; background: #d4ae68; }

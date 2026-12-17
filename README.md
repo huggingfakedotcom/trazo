@@ -2,7 +2,7 @@
 
 Trazo es una aplicación web para proyectar una imagen sobre una superficie y calcarla desde el teléfono. Está hecha con Next.js y no requiere backend: las imágenes se procesan localmente en el navegador.
 
-Al abrir la web, se solicita permiso para la cámara y, si lo concedes, se muestra la vista previa en directo. Al subir una imagen, se superpone de inmediato a esa vista y los controles de tamaño y opacidad también la ajustan. Pulsa **Empezar a calcar** para iniciar AR; en dispositivos con WebXR, la imagen se muestra al detectar una superficie y un toque la fija en su sitio.
+Al abrir la web, se solicita permiso para la cámara y, si lo concedes, se muestra la vista previa en directo. Al subir una imagen, se superpone de inmediato a esa vista y los controles de tamaño y opacidad también la ajustan. Pulsa **Empezar a calcar** para iniciar AR; WebXR detecta superficies y muestra la imagen en el retículo para colocarla con un toque. Desde los controles AR puedes volver a moverla o girarla; al salir de pantalla completa, la vista de cámara se reanuda.
 
 ## Funciones
 

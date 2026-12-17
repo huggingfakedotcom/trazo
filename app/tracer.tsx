@@ -33,6 +33,7 @@ type XRSystemLike = {
   isSessionSupported: (mode: string) => Promise<boolean>;
   requestSession: (mode: string, options: object) => Promise<XRSessionLike>;
 };
+type XRWebGLContext = WebGLRenderingContext & { makeXRCompatible?: () => Promise<void> };
 type XRNavi = Navigator & { xr?: XRSystemLike };
 declare const XRWebGLLayer: new (session: XRSessionLike, context: WebGLRenderingContext) => XRWebGLLayerLike;
 
@@ -111,11 +112,15 @@ function multiplyMatrices(a: Float32Array, b: Float32Array) {
   return output;
 }
 
-function scaledPose(pose: Float32Array, width: number, height: number) {
+function scaledPose(pose: Float32Array, width: number, height: number, rotation = 0) {
   const model = new Float32Array(pose);
+  const cosine = Math.cos(rotation);
+  const sine = Math.sin(rotation);
   for (let row = 0; row < 3; row += 1) {
-    model[row] *= width;
-    model[8 + row] *= height;
+    const x = pose[row];
+    const z = pose[8 + row];
+    model[row] = (x * cosine + z * sine) * width;
+    model[8 + row] = (-x * sine + z * cosine) * height;
   }
   return model;
 }
@@ -160,24 +165,29 @@ export default function Tracer() {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const opacityRef = useRef(0.82);
   const sizeRef = useRef(1);
+  const rotationRef = useRef(0);
   const sessionRef = useRef<XRSessionLike | null>(null);
   const hitPoseRef = useRef<Float32Array | null>(null);
   const placedPoseRef = useRef<Float32Array | null>(null);
+  const suppressResumeRef = useRef(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState("");
   const [opacity, setOpacity] = useState(82);
   const [size, setSize] = useState(100);
+  const [rotation, setRotation] = useState(0);
   const [isAr, setIsAr] = useState(false);
   const [isCamera, setIsCamera] = useState(false);
   const [cameraPreviewActive, setCameraPreviewActive] = useState(false);
   const [isPlaced, setIsPlaced] = useState(false);
   const [xrSupported, setXrSupported] = useState(false);
   const [cameraPermission, setCameraPermission] = useState<"checking" | "granted" | "denied" | "unavailable">("checking");
+  const [surfaceDetected, setSurfaceDetected] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Listo para empezar");
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragPointRef = useRef<{ x: number; y: number } | null>(null);
+  const surfaceDetectedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -248,6 +258,10 @@ export default function Tracer() {
     sizeRef.current = size / 100;
   }, [size]);
 
+  useEffect(() => {
+    rotationRef.current = (rotation * Math.PI) / 180;
+  }, [rotation]);
+
   const stopCamera = useCallback(() => {
     const stream = videoRef.current?.srcObject;
     if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
@@ -276,6 +290,7 @@ export default function Tracer() {
       setError("");
       setIsPlaced(false);
       placedPoseRef.current = null;
+      setRotation(0);
       setStatus("Imagen lista para proyectar");
     };
     image.onerror = () => {
@@ -293,15 +308,20 @@ export default function Tracer() {
   const stopAr = useCallback(async () => {
     const session = sessionRef.current;
     sessionRef.current = null;
-    if (session) await session.end().catch(() => undefined);
+    if (session) {
+      await session.end().catch(() => undefined);
+      return;
+    }
     setIsAr(false);
     setIsPlaced(false);
     placedPoseRef.current = null;
     hitPoseRef.current = null;
+    surfaceDetectedRef.current = false;
+    setSurfaceDetected(false);
     setStatus("Listo para empezar");
   }, []);
 
-  const startFallbackCamera = useCallback(async () => {
+  const startFallbackCamera = useCallback(async (activate = true) => {
     if (!imageRef.current) {
       fileInputRef.current?.click();
       return;
@@ -310,8 +330,8 @@ export default function Tracer() {
     const activeStream = videoRef.current?.srcObject;
     if (activeStream instanceof MediaStream && activeStream.active) {
       setCameraPreviewActive(true);
-      setIsCamera(true);
-      setStatus("Cámara lista · superposición activa");
+      setIsCamera(activate);
+      setStatus(activate ? "Cámara lista · superposición activa" : "Vista previa de cámara activa");
       return;
     }
     try {
@@ -324,7 +344,7 @@ export default function Tracer() {
         await videoRef.current.play();
       }
       setCameraPreviewActive(true);
-      setIsCamera(true);
+      setIsCamera(activate);
       setStatus("Modo cámara · superposición 2D");
     } catch (cameraError) {
       const message = cameraError instanceof Error ? cameraError.message : "Permiso denegado";
@@ -354,11 +374,12 @@ export default function Tracer() {
       });
       const activeSession = session;
       const canvas = canvasRef.current;
-      const gl = canvas?.getContext("webgl", { alpha: true, antialias: true, xrCompatible: true } as WebGLContextAttributes);
+      const gl = canvas?.getContext("webgl", { alpha: true, antialias: true }) as XRWebGLContext | null | undefined;
       if (!canvas || !gl) {
         await activeSession.end();
         throw new Error("Este navegador no permite iniciar el visor WebGL.");
       }
+      await gl.makeXRCompatible?.();
       const layer = new XRWebGLLayer(activeSession, gl) as unknown as XRWebGLLayerLike;
       activeSession.updateRenderState({ baseLayer: layer });
       const referenceSpace = await activeSession.requestReferenceSpace("local");
@@ -397,6 +418,9 @@ export default function Tracer() {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       sessionRef.current = activeSession;
       hitPoseRef.current = null;
+      placedPoseRef.current = null;
+      surfaceDetectedRef.current = false;
+      setSurfaceDetected(false);
       setIsAr(true);
       setIsCamera(false);
       setStatus("Apunta a una superficie");
@@ -405,10 +429,15 @@ export default function Tracer() {
         setIsAr(false);
         setIsPlaced(false);
         placedPoseRef.current = null;
-        setStatus("Listo para empezar");
+        surfaceDetectedRef.current = false;
+        setSurfaceDetected(false);
+        if (!suppressResumeRef.current) {
+          setStatus("Recuperando vista previa de cámara…");
+          void startFallbackCamera(false);
+        }
       }, { once: true });
       activeSession.addEventListener("select", () => {
-        if (hitPoseRef.current) {
+        if (hitPoseRef.current && !placedPoseRef.current) {
           placedPoseRef.current = new Float32Array(hitPoseRef.current);
           setIsPlaced(true);
           setStatus("Imagen fijada · lista para calcar");
@@ -416,6 +445,7 @@ export default function Tracer() {
       });
 
       const draw = (_time: number, frame: XRFrameLike) => {
+        if (sessionRef.current !== activeSession) return;
         const pose = frame.getViewerPose(referenceSpace);
         if (!pose) {
           activeSession.requestAnimationFrame(draw);
@@ -423,6 +453,14 @@ export default function Tracer() {
         }
         const hit = frame.getHitTestResults(hitSource)[0];
         hitPoseRef.current = hit?.getPose(referenceSpace)?.transform.matrix ?? null;
+        const detected = hitPoseRef.current !== null;
+        if (surfaceDetectedRef.current !== detected) {
+          surfaceDetectedRef.current = detected;
+          setSurfaceDetected(detected);
+          if (!placedPoseRef.current) {
+            setStatus(detected ? "Superficie detectada · toca para colocar" : "Buscando una superficie…");
+          }
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -447,7 +485,7 @@ export default function Tracer() {
             gl.uniform4f(gl.getUniformLocation(lineProgram, "uColor"), 0.35, 0.93, 0.7, 0.92);
             if (!placedPoseRef.current) gl.drawArrays(gl.LINES, 0, 4);
             if (imageRef.current) {
-              const artModel = scaledPose(targetPose, imageWidth * sizeRef.current, imageHeight * sizeRef.current);
+              const artModel = scaledPose(targetPose, imageWidth * sizeRef.current, imageHeight * sizeRef.current, rotationRef.current);
               gl.useProgram(program);
               gl.bindBuffer(gl.ARRAY_BUFFER, textureBuffer);
               const position = gl.getAttribLocation(program, "aPosition");
@@ -471,7 +509,9 @@ export default function Tracer() {
       };
       activeSession.requestAnimationFrame(draw);
     } catch (arError) {
+      suppressResumeRef.current = true;
       await session?.end().catch(() => undefined);
+      suppressResumeRef.current = false;
       const message = arError instanceof Error ? arError.message : "No se pudo iniciar la realidad aumentada.";
       setError(`${message} Se intentará abrir la cámara.`);
       await startFallbackCamera();
@@ -580,6 +620,28 @@ export default function Tracer() {
             <span>{isAr || isCamera ? "Terminar sesión" : imageUrl ? "Empezar a calcar" : "Elige una imagen para empezar"}</span>
             {!isAr && !isCamera && <span className="button-arrow">{icon("arrow")}</span>}
           </button>
+          {isAr && (
+            <div className="ar-position-controls" role="group" aria-label="Controles para posicionar la imagen">
+              <span className="ar-controls-label">POSICIÓN EN SUPERFICIE</span>
+              <div className="ar-control-buttons">
+                <button
+                  type="button"
+                  disabled={!isPlaced}
+                  onClick={() => {
+                    placedPoseRef.current = null;
+                    setIsPlaced(false);
+                    setStatus(surfaceDetected ? "Toca la imagen para moverla" : "Busca una superficie para colocarla");
+                  }}
+                >
+                  {icon("crosshair")}<span>Mover imagen</span>
+                </button>
+                <button type="button" onClick={() => setRotation((current) => (current + 15) % 360)}>
+                  {icon("rotate")}<span>Girar 15°</span>
+                </button>
+              </div>
+              <small>Giro actual: {rotation}°</small>
+            </div>
+          )}
           <div className="support-note" aria-live="polite">
             <span className={`support-dot ${cameraPermission === "granted" ? "permission-granted" : cameraPermission === "denied" ? "permission-denied" : ""}`} />
             <span>
@@ -610,7 +672,7 @@ export default function Tracer() {
             {showCameraPreview && imageUrl && (
               <div
                 className={`camera-art ${dragging ? "dragging" : ""}`}
-                style={{ transform: `translate(calc(-50% + ${drag.x}px), calc(-50% + ${drag.y}px)) scale(${size / 100})`, opacity: opacity / 100 }}
+                style={{ transform: `translate(calc(-50% + ${drag.x}px), calc(-50% + ${drag.y}px)) scale(${size / 100}) rotate(${rotation}deg)`, opacity: opacity / 100 }}
                 onPointerDown={onOverlayPointerDown}
                 onPointerMove={onOverlayPointerMove}
                 onPointerUp={onOverlayPointerUp}
@@ -646,7 +708,7 @@ export default function Tracer() {
               </button>
             )}
             {isAr && !isPlaced && (
-              <div className="aim-hint"><span className="aim-icon">{icon("crosshair")}</span><strong>Mueve el dispositivo hasta ver tu imagen</strong><small>Toca la imagen proyectada para fijarla</small></div>
+              <div className="aim-hint"><span className="aim-icon">{icon("crosshair")}</span><strong>{surfaceDetected ? "Superficie detectada" : "Mueve el dispositivo lentamente"}</strong><small>{surfaceDetected ? "Toca la imagen proyectada para fijarla" : "Apunta a una pared para ver la imagen"}</small></div>
             )}
             {isAr && isPlaced && (
               <div className="placed-badge"><span>{icon("check")}</span>IMAGEN FIJADA</div>
